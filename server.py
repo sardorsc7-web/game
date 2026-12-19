@@ -61,6 +61,8 @@ ADMIN_IDS = {x.strip() for x in os.environ.get("ADMIN_ID", "").split(",") if x.s
 def open_db():
     """Baza ochilmasa (masalan /data papkasi yo'q) server yiqilmaydi: vaqtinchalik joyga o'tadi."""
     global DB_PATH
+    if not os.path.isabs(DB_PATH):
+        print("OGOHLANTIRISH: DB_PATH '%s' / bilan boshlanmagan. Volume uchun /data/battlezone.sqlite yozing." % DB_PATH)
     try:
         Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
         c = sqlite3.connect(DB_PATH, check_same_thread=False, isolation_level=None)
@@ -713,11 +715,18 @@ def tg(method, **params):
 
 
 def tg_safe(method, **params):
-    try:
-        return tg(method, **params)
-    except Exception as e:
-        print("bot:", e)
-        return None
+    """Xatoda yiqilmaydi. Tarmoq uzilsa 3 martagacha qayta urinadi (4xx xatolarda urinmaydi)."""
+    err = None
+    for attempt in range(3):
+        try:
+            return tg(method, **params)
+        except Exception as e:
+            err = e
+            if isinstance(e, RuntimeError) and " HTTP 4" in str(e) and " HTTP 429" not in str(e):
+                break                                    # doimiy xato (masalan 400/403): qayta urinish befoyda
+            time.sleep(1.5 * (attempt + 1))
+    print("bot: %s: %s" % (method, err))
+    return None
 
 
 def app_url(l, arg=""):
@@ -859,6 +868,20 @@ def notifier():
         time.sleep(0.05)
 
 
+def restore_lang(chat_id, uid):
+    """Baza o'chib ketgan bo'lsa ham til qaytadi: tanlangan til chatning menyu tugmasi havolasida (?lang=) saqlangan."""
+    r = tg_safe("getChatMenuButton", chat_id=chat_id)
+    try:
+        url = (((r or {}).get("result") or {}).get("web_app") or {}).get("url") or ""
+        l = (urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get("lang") or [""])[0]
+    except Exception:
+        return None
+    if l in LANGS:
+        set_lang(uid, l)
+        return l
+    return None
+
+
 def handle_update(u):
     cq = u.get("callback_query")
     if cq:
@@ -924,8 +947,8 @@ def handle_update(u):
     if cmd == "/lang":
         show(chat_id, PICK_TXT, kb_pick())
         return
-    l = get_lang(uid)
-    if not l:                                   # birinchi marta: avval til tanlanadi
+    l = get_lang(uid) or restore_lang(chat_id, uid)
+    if not l:                                   # faqat birinchi marta: avval til tanlanadi
         show(chat_id, PICK_TXT, kb_pick(arg))
         return
     if cmd == "/top":
