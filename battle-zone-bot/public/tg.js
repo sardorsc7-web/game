@@ -88,7 +88,8 @@
   const user = {
     id: async () => (await me()).id,
     me: async () => await me(),
-    profiles: ids => api({ op: "profiles", ids })
+    profiles: ids => api({ op: "profiles", ids }),
+    setProfile: async p => { const r = await api({ op: "setprofile", name: p.name, avatar: p.avatar || null, rm: !!p.rm }); meP = null; kick(); return r; }
   };
 
   window.claude = { use: async n => n === "db" ? db : n === "user" ? user : null };
@@ -129,6 +130,7 @@
     confirm(on) {   // o'yin paytida tasodifan yopib yuborishdan ogohlantirish
       try { if (WA) on ? WA.enableClosingConfirmation() : WA.disableClosingConfirmation(); } catch (e) {}
     },
+    setLang(l) { api({ op: "setlang", lang: l }).catch(() => {}); },
     lang() {
       const c = ((WA && WA.initDataUnsafe && WA.initDataUnsafe.user && WA.initDataUnsafe.user.language_code) || navigator.language || "").slice(0, 2).toLowerCase();
       return c === "uz" ? "uz" : ["ru", "be", "kk", "ky", "uk", "tg"].includes(c) ? "ru" : "en";

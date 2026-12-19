@@ -754,8 +754,13 @@ def bot_loop():
                     print("update:", e)
         except Exception as e:
             fails += 1
-            print("bot:", e)
-            time.sleep(min(30, 2 * fails))
+            if "409" in str(e):
+                print("bot: 409 Conflict. Shu BOT_TOKEN bilan boshqa joyda ham bot ishlayapti "
+                      "(kompyuter, boshqa server yoki eski deploy). Uni to'xtating yoki BotFather'da /revoke qiling.")
+                time.sleep(20)
+            else:
+                print("bot:", e)
+                time.sleep(min(30, 2 * fails))
 
 
 if __name__ == "__main__":

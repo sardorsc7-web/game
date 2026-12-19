@@ -137,6 +137,10 @@ a.btn{display:block;text-align:center;text-decoration:none;color:#2b1d00}
 .snd{border:1.5px solid var(--line);background:var(--card);border-radius:999px;width:36px;height:31px;cursor:pointer;font-size:14px;padding:0}
 .acts .btn{padding:12px 6px;font-size:13px}
 .gc.resume{border-color:var(--acc);justify-content:space-between;margin-top:6px}
+.av2{position:relative;overflow:hidden}.av2 img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.av2.xl{width:92px;height:92px;font-size:36px}
+.epav{display:flex;justify-content:center;margin:8px 0 4px;cursor:pointer}.epl{display:block;margin-top:12px;font-size:12.5px;color:var(--mut);text-align:left}
+.epi{width:100%;box-sizing:border-box;font:600 16px Onest,sans-serif;padding:12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--ink);margin-top:4px;text-align:center}
+.lnk{background:none;border:0;color:var(--mut);font:600 12.5px Onest,sans-serif;text-decoration:underline;cursor:pointer;margin:8px 0 0;padding:4px}
 </style>
 </head>
 <body>
@@ -147,7 +151,7 @@ uz:{tag:"Do‘stlar bilan jang maydoni",rating:"Reyting",games:"Tanlang",shashka
 ru:{tag:"Арена для игр с друзьями",rating:"Рейтинг",games:"Выберите игру",shashka:"Шашки",chess:"Шахматы",dShashka:"Русские шашки, бить обязательно",dChess:"Классические шахматы, все правила",soonT:"Скоро",nardi:"Нарды",domino:"Домино",durak:"Дурак",cpu:"С компьютером",friend:"С другом на одном телефоне",online:"Онлайн-соперник",easy:"Лёгкий",med:"Средний",hard:"Сложный",close:"Закрыть",you:"Вы",pc:"Компьютер",p1:"Белые",p2:"Чёрные",turnW:"Ход белых",turnB:"Ход чёрных",think:"Компьютер думает…",must:"Бить обязательно",check:"Шах!",win:"Победа!",lose:"Поражение",draw:"Ничья",winW:"Белые победили",winB:"Чёрные победили",again:"Ещё раз",home:"Главная",resign:"Сдаться",note:"Онлайн-игра заработает после подключения сервера Telegram-бота."},
 en:{tag:"Your arena for board battles",rating:"Rating",games:"Choose a game",shashka:"Shashka",chess:"Chess",dShashka:"Russian draughts, capture is mandatory",dChess:"Classic chess, full rules",soonT:"Soon",nardi:"Backgammon",domino:"Dominoes",durak:"Durak",cpu:"Vs computer",friend:"With a friend, one phone",online:"Online opponent",easy:"Easy",med:"Medium",hard:"Hard",close:"Close",you:"You",pc:"Computer",p1:"White",p2:"Black",turnW:"White to move",turnB:"Black to move",think:"Computer is thinking…",must:"Capture is mandatory",check:"Check!",win:"You won!",lose:"You lost",draw:"Draw",winW:"White wins",winB:"Black wins",again:"Play again",home:"Home",resign:"Resign",note:"Online play goes live once the Telegram bot server is connected."}};
 let lang="uz",st={shashka:{r:1000,g:0,w:0},chess:{r:1000,g:0,w:0}},G=null,M=null;
-try{const l=localStorage.getItem("bz_lang");if(l&&T[l])lang=l;else lang=BZ.lang();const s=JSON.parse(localStorage.getItem("bz_st"));if(s&&s.shashka&&s.chess)st=s}catch(e){}
+try{const l=localStorage.getItem("bz_lang"),ul=new URLSearchParams(location.search).get("lang");if(ul&&T[ul])lang=ul;else if(l&&T[l])lang=l;else lang=BZ.lang();const s=JSON.parse(localStorage.getItem("bz_st"));if(s&&s.shashka&&s.chess)st=s}catch(e){}
 const t=k=>T[lang][k],$=s=>document.querySelector(s);
 const save=()=>{try{localStorage.setItem("bz_lang",lang);localStorage.setItem("bz_st",JSON.stringify(st))}catch(e){}};
 const inb=(r,c)=>r>=0&&r<8&&c>=0&&c<8,D=[[-1,-1],[-1,1],[1,-1],[1,1]];
@@ -369,33 +373,33 @@ if(G.mode!='local'){const s=st[G.kind],me=G.mode=='online'?G.my:1,sc=w==0?.5:w==
 G.dl=nr-s.r;s.r=nr;s.g++;if(sc==1){s.w++;s.s++;s.bs=Math.max(s.bs,s.s);if(G.mode=='cpu'&&G.lv==2)s.hb=true}else{s.s=0;if(sc==.5)s.d++;else s.l++}
 s.p=Math.max(s.p,s.r);s.h.push(s.r);if(s.h.length>30)s.h.shift();if(G.mode=='online')st.fo=true;save();syncLb()}
 pres('h')}
-function setLang(l){lang=l;save();if(G)draw();else if(V=='prof')profile();else if(V=='lb')board();else home()}
+function setLang(l){lang=l;save();try{BZ.setLang(l)}catch(e){}if(G)draw();else if(V=='prof')profile();else if(V=='lb')board();else home()}
 function syncLb(){if(!NET.ok)return;const o=Object.assign;wr(()=>NET.db.doc('lb/'+NET.me).set({n:NET.name||'Player',rc:st.chess.r,rs:st.shashka.r,c:o({},st.chess),s:o({},st.shashka),fo:!!st.fo,t:Date.now()}))}
 async function netMerge(){try{const d=await NET.db.doc('lb/'+NET.me).get();if(d.exists){const v=d.data();[['chess','c'],['shashka','s']].forEach(([k,f])=>{if(v[f]&&v[f].g>st[k].g)st[k]=Object.assign({},st[k],v[f])});if(v.fo)st.fo=true;norm();save()}else if(st.chess.g+st.shashka.g)syncLb()}catch(e){}}
 function pres(s){PR.s=s;if(NET.ok)wr(()=>NET.db.doc('pr/'+NET.me).set({t:Date.now(),s}))}
 function psHTML(){if(!NET.ok)return '';const n=Date.now(),f=PR.docs.filter(d=>n-d.t<100000);return `<span>🟢 ${f.length} ${t('on')}</span><span>♞ ${t('chess')} ${f.filter(d=>d.s=='c').length}</span><span>⚫ ${t('shashka')} ${f.filter(d=>d.s=='s').length}</span>`}
 function updPS(){const e=$('#ps');if(e)e.innerHTML=psHTML()}
-async function netBoot(){try{const m=await NET.user.me();NET.name=(m&&m.name)||t('guest')}catch(e){NET.name=t('guest')}
+async function netBoot(){try{const m=await NET.user.me();NET.name=(m&&m.name)||t('guest');NET.av=(m&&m.av)||0}catch(e){NET.name=t('guest')}
 await netMerge();NET.db.collection('pr').onSnapshot(s=>{PR.docs=s.docs.map(d=>d.data());updPS()},()=>{});pres(G?(G.kind=='chess'?'c':'s'):'h');setInterval(()=>{pres(PR.s);updPS()},40000)}
 function lbOff(){if(NET.lbU){try{NET.lbU()}catch(e){}NET.lbU=null}}
 function lbSub(k){lbOff();LBK=k;LBD=null;if(!NET.ok)return;const f=k=='chess'?'c':'s';NET.lbU=NET.db.collection('lb').orderBy(FLD[k],'desc').limit(200).onSnapshot(s=>{LBD=s.docs.map(d=>Object.assign({id:d.id},d.data())).filter(x=>x[f]&&x[f].g>0);if(V=='lb')board();else if(V=='prof')profile()},()=>{LBD=[]})}
 function go(v){V=v;if(v=='home')return goHome();lbSub(v=='prof'?PK:LBK);v=='prof'?profile():board()}
 function pk(k){PK=k;lbSub(k);profile()}
 function lbk(k){lbSub(k);board()}
-function profStrip(){const r=allR(),ti=tier(r),raw=NET.name||t('you');return `<div class='row2'><button class='me2' onclick="Z.go('prof')"><span class='av2' style='background:${TC[ti]}'>${ini(raw)}</span><span class='nm'>${esc(raw)}<small>${TI[ti]} ${t('t'+ti)}</small></span><b class='pt'>${r}</b></button><button class='trb' onclick="Z.go('lb')" aria-label='${t('lb')}'>🏆</button></div>`}
+function profStrip(){const r=allR(),ti=tier(r),raw=NET.name||t('you');return `<div class='row2'><button class='me2' onclick="Z.go('prof')">${avh(NET.me,raw,ti)}<span class='nm'>${esc(raw)}<small>${TI[ti]} ${t('t'+ti)}</small></span><b class='pt'>${r}</b></button><button class='trb' onclick="Z.go('lb')" aria-label='${t('lb')}'>🏆</button></div>`}
 function tabs(fn,k){return `<div class='tabs'>${KS.map(x=>`<button class='${x==k?'on':''}' onclick="Z.${fn}('${x}')">${t(x)}</button>`).join('')}</div>`}
 function profile(){const k=PK,s=st[k],r=s.r,ti=tier(r),nx=TH[ti+1],pr=nx?Math.round((r-TH[ti])/(nx-TH[ti])*100):100,wp=s.g?Math.round(s.w*100/s.g):0,rank=LBD&&NET.me?LBD.findIndex(x=>x.id==NET.me)+1:0,raw=NET.name||t('guest'),h=s.h,mn=Math.min(...h)-10,mx=Math.max(...h)+10,
 pts=h.map((v,i)=>Math.round(i*300/Math.max(1,h.length-1))+','+Math.round(60-(v-mn)/(mx-mn)*56)).join(' '),a=st.shashka,c=st.chess,
 A=[['a1',a.w+c.w>0],['a2',a.g+c.g>=10],['a3',Math.max(a.bs,c.bs)>=3],['a4',a.hb||c.hb],['a5',!!st.fo],['a6',Math.max(a.r,c.r)>=1200],['a7',a.g>0&&c.g>0]];
 $('#app').innerHTML=head()+`<button class='btn' onclick="Z.go('home')" style='width:auto;padding:8px 14px;margin-bottom:12px'>← ${t('back')}</button>
-<div class='pcard'><span class='av2 lg' style='background:${TC[ti]}'>${ini(raw)}</span><div class='nm'><b>${esc(raw)}</b><small>${TI[ti]} ${t('t'+ti)}${rank?' · '+t('rk')+' #'+rank:''}</small></div><div class='big'>${r}<small>${t('rating')}</small></div></div>
+<div class='pcard'>${avh(NET.me,raw,ti,'lg')}<div class='nm'><b>${esc(raw)}</b><small>${TI[ti]} ${t('t'+ti)}${rank?' · '+t('rk')+' #'+rank:''}</small></div><div class='big'>${r}<small>${t('rating')}</small></div></div>${NET.ok?`<button class='btn' style='width:100%;margin:10px 0 2px' onclick="Z.edit()">✏️ ${t('eEdit')}</button>`:''}
 <div class='pg'><i style='width:${pr}%;background:${TC[ti]}'></i></div><div class='hint' style='margin:0'>${nx?t('next')+': '+TI[ti+1]+' '+t('t'+(ti+1))+' · '+TH[ti+1]+' (+'+(TH[ti+1]-r)+')':'MAX'}</div>
 ${tabs('pk',k)}<div class='sg'><div><b>${s.g}</b>${t('gm')}</div><div><b>${s.w}</b>${t('wn')}</div><div><b>${s.d}</b>${t('dr')}</div><div><b>${s.l}</b>${t('ls')}</div><div><b>${wp}%</b>${t('wp')}</div><div><b>${s.p}</b>${t('pk')}</div></div>
 ${s.g?`<div class='wdl'><i style='width:${s.w*100/s.g}%;background:#3fb06a'></i><i style='width:${s.d*100/s.g}%;background:#9aa7b8'></i><i style='width:${s.l*100/s.g}%;background:#e0584f'></i></div>`:`<div class='hint'>${t('noP')}</div>`}
 <div class='hint' style='margin:0 0 8px'>🔥 ${t('sk')}: ${s.s} (${s.bs})</div>${h.length>1?`<svg class='spk' viewBox='0 0 300 64' preserveAspectRatio='none'><polyline points='${pts}' fill='none' stroke='#f0a81c' stroke-width='3' stroke-linejoin='round' stroke-linecap='round' vector-effect='non-scaling-stroke'/></svg>`:''}
 <div class='sec'>${t('ach')}</div>${A.map(([id,on])=>`<span class='ac ${on?'on':''}'>${on?'✓':'🔒'} ${t(id)}</span>`).join('')}`}
 function board(){const k=LBK,f=k=='chess'?'c':'s',rows=(LBD||[]).slice(0,20),me=NET.me,rank=LBD?LBD.findIndex(x=>x.id==me)+1:0;
-const row=(x,i)=>{const r=x[FLD[k]],ti=tier(r),sx=x[f],mi=x.id==me;return `<div class='rw ${mi?'me':''}'><b class='rk'>${i<3?['🥇','🥈','🥉'][i]:i+1}</b><span class='av2' style='background:${TC[ti]}'>${ini(x.n)}</span><span class='nm'>${esc(x.n||'?')}${mi?' ('+t('you')+')':''}<small>${TI[ti]} ${t('t'+ti)} · ${sx.w}/${sx.g}</small></span><b class='pt'>${r}</b></div>`};
+const row=(x,i)=>{const r=x[FLD[k]],ti=tier(r),sx=x[f],mi=x.id==me;return `<div class='rw ${mi?'me':''}'><b class='rk'>${i<3?['🥇','🥈','🥉'][i]:i+1}</b>${avh(x.id,x.n,ti)}<span class='nm'>${esc(x.n||'?')}${mi?' ('+t('you')+')':''}<small>${TI[ti]} ${t('t'+ti)} · ${sx.w}/${sx.g}</small></span><b class='pt'>${r}</b></div>`};
 let body=!NET.ok?`<div class='hint'>${NET.ok===null?t('conn'):t('netOff')}</div>`:LBD==null?`<div class='sp'></div>`:rows.map(row).join('')+(rank>20?`<div class='hint'>…</div>`+row(LBD[rank-1],rank-1):'');
 $('#app').innerHTML=head()+`<button class='btn' onclick="Z.go('home')" style='width:auto;padding:8px 14px;margin-bottom:12px'>← ${t('back')}</button><h2 style='font-size:20px'>🏆 ${t('world')}</h2>${tabs('lbk',k)}${body}<div class='hint'>${t('lbH')}</div>`}
 {const B=`<rect x='11' y='31' width='23' height='5.5' rx='2'/>`;document.body.insertAdjacentHTML('afterbegin',`<svg width='0' height='0' style='position:absolute' aria-hidden='true'><defs>
@@ -531,6 +535,30 @@ if(G.anim){const a=G.anim;G.anim=null;const cell=$(".board").children[ord.indexO
 if(el){const fi=ord.indexOf(a.f),ti=ord.indexOf(a.t),w=cell.offsetWidth;cell.style.zIndex=5;el.style.transform='translate('+(((fi&7)-(ti&7))*w)+'px,'+(((fi>>3)-(ti>>3))*w)+'px)';el.getBoundingClientRect();el.style.transition="transform .3s cubic-bezier(.25,.8,.3,1)";el.style.transform="translate(0,0)"}}
 tick()}
 Object.assign(Z,{pr:pickPromo,prx:cancelPromo,undo,drw:offerDraw,acc:acceptDraw,dec:declineDraw,fb:fallback,keep:keepWaiting,resume:()=>{if(NET.act)joinGame(NET.act)},snd:()=>{const m=BZ.mute();document.querySelectorAll(".snd").forEach(e=>e.textContent=m?"🔇":"🔊")}});
+
+/* ---------- profil: ism va rasm (galereyadan) ---------- */
+function avh(id,name,ti,cls){const v=(id&&NET.me&&id==NET.me)?'?v='+(NET.av||0):'';return "<span class='av2 "+(cls||'')+"' style='background:"+TC[ti]+"'>"+ini(name)+(id?"<img alt='' src='/av/"+encodeURIComponent(id)+v+"' onerror='this.remove()'>":"")+"</span>"}
+Object.assign(T.uz,{eEdit:"Profilni tahrirlash",eName:"Ismingiz",ePhoto:"📷 Galereyadan rasm tanlash",eRm:"Rasmni olib tashlash",eSave:"Saqlash",eCancel:"Bekor qilish",eBusy:"Saqlanmoqda…",eErr:"Saqlab bo‘lmadi. Qayta urinib ko‘ring",eNm:"Ism 1 dan 20 tagacha belgi bo‘lsin",eImg:"Rasmni ochib bo‘lmadi"});
+Object.assign(T.ru,{eEdit:"Редактировать профиль",eName:"Ваше имя",ePhoto:"📷 Выбрать фото из галереи",eRm:"Убрать фото",eSave:"Сохранить",eCancel:"Отмена",eBusy:"Сохраняем…",eErr:"Не удалось сохранить. Попробуйте ещё раз",eNm:"Имя: от 1 до 20 символов",eImg:"Не удалось открыть фото"});
+Object.assign(T.en,{eEdit:"Edit profile",eName:"Your name",ePhoto:"📷 Choose photo from gallery",eRm:"Remove photo",eSave:"Save",eCancel:"Cancel",eBusy:"Saving…",eErr:"Couldn't save. Please try again",eNm:"Name must be 1–20 characters",eImg:"Couldn't open the photo"});
+let EP={av:null,rm:false};
+function epPaint(){const el=document.getElementById('epav');if(!el)return;const ti=tier(allR()),ni=document.getElementById('epn'),nm=(ni&&ni.value)||NET.name||'?';
+el.innerHTML=EP.av?"<span class='av2 lg xl' style='background:"+TC[ti]+"'><img alt='' src='"+EP.av+"'></span>":EP.rm?"<span class='av2 lg xl' style='background:"+TC[ti]+"'>"+ini(nm)+"</span>":avh(NET.me,nm,ti,'lg xl');
+const rm=document.getElementById('eprm');if(rm)rm.hidden=!(EP.av||(!EP.rm&&NET.av))}
+function editProf(){if(!NET.ok||document.getElementById('ep'))return;EP={av:null,rm:false};const d=document.createElement('div');d.id='ep';d.className='ov mid';
+d.innerHTML="<div class='sheet'><h2>"+t('eEdit')+"</h2><div id='epav' class='epav' onclick=\"document.getElementById('epf').click()\"></div><button class='btn' style='width:100%' onclick=\"document.getElementById('epf').click()\">"+t('ePhoto')+"</button><input id='epf' type='file' accept='image/*' hidden onchange='Z.epPick(this)'><button class='lnk' id='eprm' onclick='Z.epRm()'>"+t('eRm')+"</button><label class='epl' for='epn'>"+t('eName')+"</label><input id='epn' class='epi' maxlength='20' autocomplete='off' value='"+esc(NET.name||'')+"'><div class='hint' id='eperr' style='color:#e0584f;min-height:18px'></div><div class='acts'><button class='btn' onclick='Z.epClose()'>"+t('eCancel')+"</button><button class='btn pri' id='eps' onclick='Z.epSave()'>"+t('eSave')+"</button></div></div>";
+document.body.appendChild(d);epPaint()}
+function epClose(){const d=document.getElementById('ep');if(d)d.remove()}
+function epRm(){EP.av=null;EP.rm=true;epPaint()}
+function epPick(inp){const f=inp.files&&inp.files[0];inp.value='';if(!f)return;const err=document.getElementById('eperr'),img=new Image(),u=URL.createObjectURL(f);
+img.onload=()=>{try{const S=160,c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d'),m=Math.min(img.naturalWidth,img.naturalHeight),sx=(img.naturalWidth-m)/2,sy=(img.naturalHeight-m)/2;x.fillStyle='#fff';x.fillRect(0,0,S,S);x.drawImage(img,sx,sy,m,m,0,0,S,S);EP.av=c.toDataURL('image/jpeg',.82);EP.rm=false;if(err)err.textContent='';epPaint()}catch(e){if(err)err.textContent=t('eImg')}URL.revokeObjectURL(u)};
+img.onerror=()=>{URL.revokeObjectURL(u);if(err)err.textContent=t('eImg')};img.src=u}
+async function epSave(){const inp=document.getElementById('epn'),err=document.getElementById('eperr'),b=document.getElementById('eps');if(!inp)return;const n=inp.value.replace(/\s+/g,' ').trim();
+if(n.length<1||n.length>20){err.textContent=t('eNm');return}
+b.disabled=true;b.textContent=t('eBusy');err.textContent='';
+try{const r=await NET.user.setProfile({name:n,avatar:EP.av,rm:EP.rm});NET.name=(r&&r.name)||n;NET.av=(r&&r.av)||0;syncLb();epClose();if(V=='prof')profile();else home();toast('✓')}
+catch(e){b.disabled=false;b.textContent=t('eSave');err.textContent=t('eErr')}}
+Object.assign(Z,{edit:editProf,epPick,epRm,epClose,epSave});
 setTimeout(netInit,0);
 home();
 </script>

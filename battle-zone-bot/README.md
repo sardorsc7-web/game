@@ -50,3 +50,13 @@ Brauzerda `http://localhost:8080/?dev=ali` va ikkinchi oynada `?dev=vali` oching
 - Yurishlar va soat serverda tekshiriladi, lekin **reyting hali brauzerda hisoblanadi**. Texnik foydalanuvchi o'z reyting yozuvini soxtalashtira olishi mumkin. Keyingi qadam: reytingni ham serverda hisoblash.
 - Chatda so'kinishni filtrlash va shikoyat/bloklash tugmalari yo'q.
 - Yangilanishlar har 1-2 soniyada so'rov (polling) bilan keladi. Bir necha yuz bir vaqtdagi o'yinchigacha yetadi. Undan ko'pi uchun WebSocket va Postgres kerak.
+
+## Til tanlash (yangi)
+- Botga birinchi `/start` bosilganda til tanlanadi (O'zbekcha / Русский / English). Tanlov bazada saqlanadi va o'yin shu tilda ochiladi.
+- Tilni keyin `/lang` buyrug'i yoki xabar ostidagi "🌐 Til" tugmasi bilan o'zgartirish mumkin. O'yin ichidagi UZ/RU/EN tugmasi ham serverga yoziladi.
+- `PUBLIC_URL` da `https://` unutilsa, server o'zi qo'shadi. `DB_PATH` papkasi bo'lmasa, server yiqilmay, vaqtinchalik bazaga o'tadi.
+
+## Profil: ism va rasm (yangi)
+- Profil sahifasida "✏️ Profilni tahrirlash": ism (1–20 belgi) va galereyadan rasm. Rasm telefonda 160x160 JPEG ga kichraytirilib serverga yuboriladi (SQLite ichida saqlanadi).
+- Tanlangan ism Telegram ismidan ustun turadi va reyting jadvalida, raqibga ham shu ko'rinadi. Rasm bosh sahifada, profilda va reytingda chiqadi.
+- Rasm va ism ham `DB_PATH` dagi bazada turadi: volume ulanmasa, har deployda o'chadi.

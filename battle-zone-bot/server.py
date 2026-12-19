@@ -10,6 +10,7 @@ Vazifalari:
   3. Telegram initData imzosini tekshiradi (foydalanuvchini soxtalashtirib bo'lmaydi)
   4. Telegram botni (long polling) ishga tushiradi: /start -> "O'ynash" tugmasi
 """
+import base64
 import hashlib
 import hmac
 import json
@@ -19,6 +20,7 @@ import re
 import sqlite3
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -42,7 +44,9 @@ def load_env():
 
 load_env()
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
-PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")   # https://sizning-domen.uz
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")   # https://sizning-domen.uz
+if PUBLIC_URL and not PUBLIC_URL.startswith("http"):
+    PUBLIC_URL = "https://" + PUBLIC_URL                     # https:// unutilsa o'zi qo'shiladi
 BOT_USERNAME = os.environ.get("BOT_USERNAME", "").lstrip("@")
 APP_SHORT = os.environ.get("APP_SHORT_NAME", "")            # ixtiyoriy (BotFather /newapp)
 PORT = int(os.environ.get("PORT", "8080"))
@@ -51,11 +55,41 @@ MOVE_MS = int(os.environ.get("MOVE_SECONDS", "60")) * 1000        # har bir yuri
 DEV = os.environ.get("DEV") == "1"                          # faqat lokal sinov uchun!
 
 # ------------------------------------------------------------------ baza
-DB = sqlite3.connect(DB_PATH, check_same_thread=False, isolation_level=None)
-DB.execute("PRAGMA journal_mode=WAL")
+def open_db():
+    """Baza ochilmasa (masalan /data papkasi yo'q) server yiqilmaydi: vaqtinchalik joyga o'tadi."""
+    global DB_PATH
+    try:
+        Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+        c = sqlite3.connect(DB_PATH, check_same_thread=False, isolation_level=None)
+        c.execute("PRAGMA journal_mode=WAL")
+        return c
+    except Exception as e:
+        print("DB_PATH ochilmadi (%s), vaqtinchalik baza ishlatiladi: %s" % (DB_PATH, e))
+        DB_PATH = str(ROOT / "battlezone.sqlite")
+        c = sqlite3.connect(DB_PATH, check_same_thread=False, isolation_level=None)
+        c.execute("PRAGMA journal_mode=WAL")
+        return c
+
+
+DB = open_db()
+print("Baza:", DB_PATH)
 DB.execute("CREATE TABLE IF NOT EXISTS docs(col TEXT, id TEXT, data TEXT, PRIMARY KEY(col,id))")
 DB.execute("CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, name TEXT, seen REAL)")
+DB.execute("CREATE TABLE IF NOT EXISTS ulang(id TEXT PRIMARY KEY, lang TEXT)")
+DB.execute("CREATE TABLE IF NOT EXISTS uprof(id TEXT PRIMARY KEY, name TEXT, av BLOB, avt INTEGER DEFAULT 0)")
 LOCK = threading.RLock()
+LANGS = ("uz", "ru", "en")
+
+
+def get_lang(uid):
+    r = DB.execute("SELECT lang FROM ulang WHERE id=?", (str(uid),)).fetchone()
+    return r[0] if r and r[0] in LANGS else None
+
+
+def set_lang(uid, lang):
+    if lang in LANGS:
+        with LOCK:
+            DB.execute("INSERT OR REPLACE INTO ulang(id,lang) VALUES(?,?)", (str(uid), lang))
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_]{1,32}$")
 
@@ -120,6 +154,9 @@ def auth(headers):
         u = ("dev_" + n, n.capitalize())
     if u:
         with LOCK:
+            r = DB.execute("SELECT name FROM uprof WHERE id=? AND name IS NOT NULL", (u[0],)).fetchone()
+            if r and r[0]:
+                u = (u[0], r[0])                 # foydalanuvchi o'zi tanlagan ism Telegram ismidan ustun
             DB.execute("INSERT OR REPLACE INTO users(id,name,seen) VALUES(?,?,?)", (u[0], u[1], time.time()))
     return u
 
@@ -282,6 +319,42 @@ def rate_ok(uid):
     return True
 
 
+def clean_name(v):
+    v = re.sub(r"[\x00-\x1f\x7f<>&\"]", "", str(v))
+    return re.sub(r"\s+", " ", v).strip()[:20]
+
+
+def set_profile(uid, body):
+    """Ism va rasm (galereyadan). Rasm brauzerda 160x160 JPEG ga kichraytirilib keladi."""
+    nm = body.get("name")
+    av = body.get("avatar")
+    blob = None
+    if av:
+        pre = "data:image/jpeg;base64,"
+        if not isinstance(av, str) or not av.startswith(pre) or len(av) > 90000:
+            raise ValueError("bad image")
+        try:
+            blob = base64.b64decode(av[len(pre):], validate=True)
+        except Exception:
+            raise ValueError("bad image")
+        if len(blob) > 60000 or not blob.startswith(b"\xff\xd8\xff"):
+            raise ValueError("bad image")
+    with LOCK:
+        DB.execute("INSERT OR IGNORE INTO uprof(id) VALUES(?)", (uid,))
+        if nm is not None:
+            nm = clean_name(nm)
+            if not nm:
+                raise ValueError("bad name")
+            DB.execute("UPDATE uprof SET name=? WHERE id=?", (nm, uid))
+            DB.execute("UPDATE users SET name=? WHERE id=?", (nm, uid))
+        if blob is not None:
+            DB.execute("UPDATE uprof SET av=?, avt=? WHERE id=?", (blob, now_ms(), uid))
+        elif body.get("rm"):
+            DB.execute("UPDATE uprof SET av=NULL, avt=0 WHERE id=?", (uid,))
+        r = DB.execute("SELECT name, av IS NOT NULL, avt FROM uprof WHERE id=?", (uid,)).fetchone()
+    return {"name": r[0], "av": (r[2] or 1) if r[1] else 0}
+
+
 CHAT_LAST = {}
 
 def handle_op(me, body):
@@ -289,7 +362,13 @@ def handle_op(me, body):
     name = me[1]
     uid = me[0]
     if op == "me":
-        return {"id": uid, "name": name}
+        r = DB.execute("SELECT avt FROM uprof WHERE id=? AND av IS NOT NULL", (uid,)).fetchone()
+        return {"id": uid, "name": name, "lang": get_lang(uid), "av": (r[0] or 1) if r else 0}
+    if op == "setprofile":
+        return set_profile(uid, body)
+    if op == "setlang":
+        set_lang(uid, body.get("lang"))
+        return {}
     if op == "active":
         with LOCK:
             r = DB.execute("SELECT docs.id FROM docs, json_each(docs.data,'$.p') j WHERE docs.col='games' "
@@ -431,7 +510,8 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if "Cache-Control" not in (extra or {}):
+            self.send_header("Cache-Control", "no-store")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -443,6 +523,13 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"bot": BOT_USERNAME, "app": APP_SHORT, "dev": DEV, "move": MOVE_MS})
         if p == "/healthz":
             return self.send(200, {"ok": True})
+        m = re.fullmatch(r"/av/([A-Za-z0-9_]{1,40})", p)
+        if m:
+            with LOCK:
+                r = DB.execute("SELECT av FROM uprof WHERE id=? AND av IS NOT NULL", (m.group(1),)).fetchone()
+            if r and r[0]:
+                return self.send(200, bytes(r[0]), "image/jpeg", {"Cache-Control": "public, max-age=120"})
+            return self.send(404, b"", "text/plain")
         if p == "/":
             p = "/index.html"
         f = (PUBLIC / p.lstrip("/")).resolve()
@@ -482,53 +569,198 @@ class H(BaseHTTPRequestHandler):
 
 
 # ------------------------------------------------------------------ bot
+LANG_BTN = {"uz": "🇺🇿 O'zbekcha", "ru": "🇷🇺 Русский", "en": "🇬🇧 English"}
+PICK_TXT = "🌐 Tilni tanlang\nВыберите язык\nChoose your language"
+
 TXT = {
-    "uz": ("Battle Zone: shashka va shaxmat. Kompyuter yoki do'stlar bilan o'ynang, reyting to'plang.", "O'ynash", "Do'stingiz sizni o'yinga taklif qildi.", "Taklifga qo'shilish"),
-    "ru": ("Battle Zone: шашки и шахматы. Играйте с компьютером или друзьями и набирайте рейтинг.", "Играть", "Друг приглашает вас сыграть.", "Принять вызов"),
-    "en": ("Battle Zone: draughts and chess. Play the computer or friends and climb the ranking.", "Play", "A friend invited you to play.", "Join the game"),
+    "uz": {
+        "welcome": "⚔️ <b>Battle Zone</b>\n\nShashka va shaxmat jang maydoniga xush kelibsiz!\n\n"
+                   "♟ Rus shashkasi va klassik shaxmat\n🌍 Onlayn raqiblar bilan duellar\n"
+                   "🤝 Do'stingizni bir bosishda taklif qiling\n🏆 Reyting jadvalida birinchi bo'ling\n"
+                   "⏱ Har bir yurish uchun {move}\n\nTayyormisiz? Boshlang 👇",
+        "invite": "⚔️ <b>Do'stingiz sizni o'yinga taklif qildi!</b>\n\nTugmani bosing va jangni boshlang 👇",
+        "play": "🎮 O'ynash", "join": "⚔️ Taklifga qo'shilish", "share": "🤝 Do'stlarga ulashish", "lang": "🌐 Til",
+        "share_text": "Battle Zone: shashka va shaxmat jangi. Men bilan o'ynashga qo'shiling!",
+        "cmd_start": "O'yinni boshlash", "cmd_lang": "Tilni o'zgartirish",
+        "desc": "⚔️ Battle Zone: shashka va shaxmat jang maydoni. Onlayn raqiblar, do'stlar bilan duellar va reyting jadvali. Boshlash uchun START bosing!",
+        "short": "Shashka va shaxmat: onlayn duellar, reyting, do'stlar bilan jang ⚔️",
+        "move": ("%d daqiqa", "%d soniya"),
+    },
+    "ru": {
+        "welcome": "⚔️ <b>Battle Zone</b>\n\nДобро пожаловать на арену шашек и шахмат!\n\n"
+                   "♟ Русские шашки и классические шахматы\n🌍 Дуэли с онлайн-соперниками\n"
+                   "🤝 Позовите друга одним нажатием\n🏆 Станьте первым в рейтинге\n"
+                   "⏱ На каждый ход: {move}\n\nГотовы? Начинайте 👇",
+        "invite": "⚔️ <b>Друг приглашает вас сыграть!</b>\n\nНажмите кнопку и начните бой 👇",
+        "play": "🎮 Играть", "join": "⚔️ Принять вызов", "share": "🤝 Позвать друзей", "lang": "🌐 Язык",
+        "share_text": "Battle Zone: шашки и шахматы. Присоединяйтесь, сыграем!",
+        "cmd_start": "Начать игру", "cmd_lang": "Сменить язык",
+        "desc": "⚔️ Battle Zone: арена шашек и шахмат. Онлайн-соперники, дуэли с друзьями и таблица рейтинга. Нажмите START, чтобы начать!",
+        "short": "Шашки и шахматы: онлайн-дуэли, рейтинг, бои с друзьями ⚔️",
+        "move": ("%d мин", "%d сек"),
+    },
+    "en": {
+        "welcome": "⚔️ <b>Battle Zone</b>\n\nWelcome to the draughts and chess arena!\n\n"
+                   "♟ Russian draughts and classic chess\n🌍 Duels with online opponents\n"
+                   "🤝 Invite a friend in one tap\n🏆 Climb to the top of the ranking\n"
+                   "⏱ {move} per move\n\nReady? Let's go 👇",
+        "invite": "⚔️ <b>A friend invited you to play!</b>\n\nTap the button and start the battle 👇",
+        "play": "🎮 Play", "join": "⚔️ Join the game", "share": "🤝 Invite friends", "lang": "🌐 Language",
+        "share_text": "Battle Zone: draughts and chess. Join me for a game!",
+        "cmd_start": "Start the game", "cmd_lang": "Change language",
+        "desc": "⚔️ Battle Zone: the draughts and chess arena. Online opponents, duels with friends and a ranking board. Press START to begin!",
+        "short": "Draughts & chess: online duels, ranking, battles with friends ⚔️",
+        "move": ("%d min", "%d sec"),
+    },
 }
+
+
+def move_txt(l):
+    sec = max(1, MOVE_MS // 1000)
+    a, b = TXT[l]["move"]
+    return a % (sec // 60) if sec % 60 == 0 else b % sec
 
 
 def tg(method, **params):
     req = urllib.request.Request(
         f"https://api.telegram.org/bot{BOT_TOKEN}/{method}",
         data=json.dumps(params).encode(), headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=65) as r:
-        return json.loads(r.read())
+    try:
+        with urllib.request.urlopen(req, timeout=65) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        try:
+            detail = e.read().decode("utf-8", "replace")[:200]
+        except Exception:
+            detail = ""
+        raise RuntimeError(f"{method}: HTTP {e.code} {detail}")
+
+
+def tg_safe(method, **params):
+    try:
+        return tg(method, **params)
+    except Exception as e:
+        print("bot:", e)
+        return None
+
+
+def app_url(l, arg=""):
+    return f"{PUBLIC_URL}/?lang={l}" + (f"#{arg}" if arg else "")
+
+
+def kb_pick(arg=""):
+    sfx = (":" + arg) if arg else ""
+    return {"inline_keyboard": [[{"text": LANG_BTN[l], "callback_data": f"lg:{l}{sfx}"}] for l in LANGS]}
+
+
+def kb_main(l, arg=""):
+    t = TXT[l]
+    rows = [[{"text": t["join"] if arg else t["play"], "web_app": {"url": app_url(l, arg)}}]]
+    if BOT_USERNAME:
+        share = "https://t.me/share/url?" + urllib.parse.urlencode(
+            {"url": f"https://t.me/{BOT_USERNAME}", "text": t["share_text"]}, quote_via=urllib.parse.quote)
+        rows.append([{"text": t["share"], "url": share}])
+    rows.append([{"text": t["lang"], "callback_data": "pick"}])
+    return {"inline_keyboard": rows}
+
+
+def show(chat_id, text, kb, edit_mid=None):
+    """Xabarni tahrirlaydi (bo'lmasa yangisini yuboradi)."""
+    if edit_mid:
+        if tg_safe("editMessageText", chat_id=chat_id, message_id=edit_mid, text=text,
+                   parse_mode="HTML", reply_markup=kb):
+            return
+    tg_safe("sendMessage", chat_id=chat_id, text=text, parse_mode="HTML", reply_markup=kb)
+
+
+def show_welcome(chat_id, l, arg="", edit_mid=None):
+    t = TXT[l]
+    text = t["invite"] if arg else t["welcome"].format(move=move_txt(l))
+    show(chat_id, text, kb_main(l, arg), edit_mid)
+
+
+def handle_update(u):
+    cq = u.get("callback_query")
+    if cq:
+        tg_safe("answerCallbackQuery", callback_query_id=cq.get("id"))
+        msg = cq.get("message") or {}
+        chat_id = (msg.get("chat") or {}).get("id")
+        mid = msg.get("message_id")
+        data = cq.get("data") or ""
+        uid = (cq.get("from") or {}).get("id")
+        if not chat_id or not uid:
+            return
+        if data == "pick":
+            show(chat_id, PICK_TXT, kb_pick(), mid)
+            return
+        m = re.fullmatch(r"lg:(uz|ru|en)(?::(j-[A-Za-z0-9]{1,40}))?", data)
+        if m:
+            l, arg = m.group(1), m.group(2) or ""
+            set_lang(uid, l)
+            tg_safe("setChatMenuButton", chat_id=chat_id,
+                    menu_button={"type": "web_app", "text": "⚔️ Battle Zone", "web_app": {"url": app_url(l)}})
+            show_welcome(chat_id, l, arg, mid)
+        return
+
+    m = u.get("message")
+    if not m or (m.get("chat") or {}).get("type") != "private" or not m.get("from"):
+        return
+    chat_id, uid = m["chat"]["id"], m["from"]["id"]
+    text = m.get("text") or ""
+    arg = ""
+    if text.startswith("/start") and " " in text:
+        a = text.split(" ", 1)[1].strip()
+        if re.fullmatch(r"j-[A-Za-z0-9]{1,40}", a):
+            arg = a
+    if text.startswith("/lang"):
+        show(chat_id, PICK_TXT, kb_pick())
+        return
+    l = get_lang(uid)
+    if not l:                                   # birinchi marta: avval til tanlanadi
+        show(chat_id, PICK_TXT, kb_pick(arg))
+        return
+    show_welcome(chat_id, l, arg)
+
+
+def bot_setup():
+    tg_safe("deleteWebhook")
+    tg_safe("setChatMenuButton", menu_button={"type": "web_app", "text": "⚔️ Battle Zone", "web_app": {"url": PUBLIC_URL}})
+    for l in LANGS + ("",):
+        t = TXT[l or "en"]
+        extra = {"language_code": l} if l else {}
+        tg_safe("setMyCommands", commands=[{"command": "start", "description": t["cmd_start"]},
+                                           {"command": "lang", "description": t["cmd_lang"]}], **extra)
+        tg_safe("setMyDescription", description=t["desc"], **extra)
+        tg_safe("setMyShortDescription", short_description=t["short"], **extra)
+    print("Bot ishga tushdi.")
 
 
 def bot_loop():
     if not (BOT_TOKEN and PUBLIC_URL):
         print("BOT_TOKEN yoki PUBLIC_URL yo'q: bot o'chiq, faqat veb-server ishlayapti.")
         return
-    try:
-        tg("deleteWebhook")
-        tg("setChatMenuButton", menu_button={"type": "web_app", "text": "Battle Zone", "web_app": {"url": PUBLIC_URL}})
-        tg("setMyCommands", commands=[{"command": "start", "description": "Battle Zone"}])
-        print("Bot ishga tushdi.")
-    except Exception as e:
-        print("Bot sozlashda xato:", e)
-    offset = 0
-    while True:
+    bot_setup()
+    offset, fails = 0, 0
+    while True:                                  # hech qachon to'xtamaydi
         try:
-            ups = tg("getUpdates", offset=offset, timeout=50, allowed_updates=["message"]).get("result", [])
+            ups = tg("getUpdates", offset=offset, timeout=50,
+                     allowed_updates=["message", "callback_query"]).get("result", [])
+            fails = 0
             for u in ups:
                 offset = u["update_id"] + 1
-                m = u.get("message")
-                if not m or "text" not in m or not m["text"].startswith("/start"):
-                    continue
-                lc = (m.get("from", {}).get("language_code") or "en")[:2]
-                t = TXT.get(lc, TXT["en"])
-                arg = m["text"].split(" ", 1)[1].strip() if " " in m["text"] else ""
-                if re.fullmatch(r"j-[A-Za-z0-9]{1,40}", arg):       # do'st taklifi
-                    tg("sendMessage", chat_id=m["chat"]["id"], text=t[2],
-                       reply_markup={"inline_keyboard": [[{"text": t[3], "web_app": {"url": f"{PUBLIC_URL}/#{arg}"}}]]})
-                else:
-                    tg("sendMessage", chat_id=m["chat"]["id"], text=t[0],
-                       reply_markup={"inline_keyboard": [[{"text": t[1], "web_app": {"url": PUBLIC_URL}}]]})
+                try:
+                    handle_update(u)
+                except Exception as e:
+                    print("update:", e)
         except Exception as e:
-            print("bot:", e)
-            time.sleep(5)
+            fails += 1
+            if "409" in str(e):
+                print("bot: 409 Conflict. Shu BOT_TOKEN bilan boshqa joyda ham bot ishlayapti "
+                      "(kompyuter, boshqa server yoki eski deploy). Uni to'xtating yoki BotFather'da /revoke qiling.")
+                time.sleep(20)
+            else:
+                print("bot:", e)
+                time.sleep(min(30, 2 * fails))
 
 
 if __name__ == "__main__":
@@ -536,4 +768,6 @@ if __name__ == "__main__":
     threading.Thread(target=sweeper, daemon=True).start()
     threading.Thread(target=bot_loop, daemon=True).start()
     print(f"Server: http://0.0.0.0:{PORT}  (DEV={'on' if DEV else 'off'})")
-    ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
+    srv = ThreadingHTTPServer(("0.0.0.0", PORT), H)
+    srv.daemon_threads = True
+    srv.serve_forever()
