@@ -60,3 +60,9 @@ Brauzerda `http://localhost:8080/?dev=ali` va ikkinchi oynada `?dev=vali` oching
 - Profil sahifasida "✏️ Profilni tahrirlash": ism (1–20 belgi) va galereyadan rasm. Rasm telefonda 160x160 JPEG ga kichraytirilib serverga yuboriladi (SQLite ichida saqlanadi).
 - Tanlangan ism Telegram ismidan ustun turadi va reyting jadvalida, raqibga ham shu ko'rinadi. Rasm bosh sahifada, profilda va reytingda chiqadi.
 - Rasm va ism ham `DB_PATH` dagi bazada turadi: volume ulanmasa, har deployda o'chadi.
+
+## Bot xabarnomalari va buyruqlar (yangi)
+- Ilovani yopib ketgan o'yinchiga bot yozadi: raqib yurish qildi, do'st taklifni qabul qildi, vaqt tugadi (bir o'yin uchun 45 soniyada bittadan ko'p emas).
+- `/top` reyting jadvali (TOP-10, shashka va shaxmat), `/me` mening natijalarim va o'rnim.
+- O'yin tugagach "📤 Natijani ulashish" tugmasi.
+- Egasi uchun: botga `/id` yozing, chiqqan raqamni Railway'da `ADMIN_ID` ga qo'ying. Keyin `/stats` (foydalanuvchilar statistikasi) va `/broadcast matn` (hammaga xabar, avval tasdiqlanadi) ishlaydi.

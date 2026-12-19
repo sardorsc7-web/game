@@ -527,7 +527,7 @@ else acts+=(on&&G.drOff==G.my)?'<button class="btn" disabled>'+t("drawSent")+'</
 acts+='<button class="btn" onclick="Z.resign()">'+t("resign")+'</button>'}
 let end="";if(G.over){const wk=G.why?(G.why=="mate"&&!ch?"whyBlock":WH[G.why]):null,
 rm=on?(G.rq==G.my?'<button class="btn" disabled>'+t("rmWait")+'</button>':'<button class="btn pri" onclick="Z.again()">'+t(G.rq==-G.my?"rmIn":"rematch")+'</button>'):'<button class="btn pri" onclick="Z.again()">'+t("again")+'</button>';
-end='<div class="ov mid"><div class="sheet"><h2>'+(G.winner==0?t("draw"):loc?(G.winner==1?t("winW"):t("winB")):(G.winner==mine?t("win"):t("lose")))+'</h2>'+(wk?'<div class="hint" style="margin:0 0 6px">'+t(wk)+'</div>':'')+'<p>'+(loc?"&nbsp;":t("rating")+": "+st[G.kind].r+(G.dl!=null?" ("+(G.dl>=0?"+":"")+G.dl+")":"")+" · "+TI[tier(st[G.kind].r)]+" "+t("t"+tier(st[G.kind].r)))+'</p><div class="acts">'+rm+'<button class="btn" onclick="Z.home()">'+t("home")+'</button></div></div></div>'}
+end='<div class="ov mid"><div class="sheet"><h2>'+(G.winner==0?t("draw"):loc?(G.winner==1?t("winW"):t("winB")):(G.winner==mine?t("win"):t("lose")))+'</h2>'+(wk?'<div class="hint" style="margin:0 0 6px">'+t(wk)+'</div>':'')+'<p>'+(loc?"&nbsp;":t("rating")+": "+st[G.kind].r+(G.dl!=null?" ("+(G.dl>=0?"+":"")+G.dl+")":"")+" · "+TI[tier(st[G.kind].r)]+" "+t("t"+tier(st[G.kind].r)))+'</p><div class="acts">'+rm+'<button class="btn" onclick="Z.home()">'+t("home")+'</button></div>'+(loc?'':'<button class="btn" style="width:100%;margin-top:8px" onclick="Z.share()">📤 '+t("shr")+'</button>')+'</div></div>'}
 const pp=G.pp?'<div class="ov mid"><div class="sheet"><h2>'+t("promo")+'</h2><div class="acts">'+G.pp.opts.map(o=>'<button class="btn" style="font-size:34px;line-height:1.1" onclick="Z.pr(\''+o+'\')">'+GL[o]+'\uFE0E</button>').join("")+'</div><button class="btn" style="width:100%;margin-top:10px;border-color:var(--line)" onclick="Z.prx()">'+t("close")+'</button></div></div>':'';
 $("#app").innerHTML=head()+'<div class="bar"><span>'+top+'</span>'+(on?'<b class="tm" id="tmT"></b>':'')+'<i>'+t(G.kind)+' · −'+oL+'</i></div><div class="frame"><div class="board">'+cells+'</div></div><div class="bar"><span>'+bot+'</span>'+(on?'<b class="tm" id="tmB"></b>':'')+'<i>−'+mL+'</i></div><div class="bar" style="justify-content:center"><i>'+status+'</i></div>'+nl+offer+'<div class="acts">'+acts+'</div>'+end+pp;
 $("#cw").hidden=!on;if(on)chatLabels();BZ.confirm(on&&!G.over);const nlE=$("#nl");if(nlE)nlE.scrollTop=1e5;
@@ -559,6 +559,12 @@ b.disabled=true;b.textContent=t('eBusy');err.textContent='';
 try{const r=await NET.user.setProfile({name:n,avatar:EP.av,rm:EP.rm});NET.name=(r&&r.name)||n;NET.av=(r&&r.av)||0;syncLb();epClose();if(V=='prof')profile();else home();toast('✓')}
 catch(e){b.disabled=false;b.textContent=t('eSave');err.textContent=t('eErr')}}
 Object.assign(Z,{edit:editProf,epPick,epRm,epClose,epSave});
+
+/* ---------- natijani ulashish ---------- */
+Object.assign(T.uz,{shr:"Natijani ulashish"});Object.assign(T.ru,{shr:"Поделиться результатом"});Object.assign(T.en,{shr:"Share result"});
+function shareRes(){const k=(G&&G.kind)||'chess',r=st[k]?st[k].r:1000,kn=t(k);
+BZ.share(({uz:"⚔️ Battle Zone: "+kn+". Mening reytingim: "+r+". Kuching yetsa, mendan o‘zib ket!",ru:"⚔️ Battle Zone: "+kn+". Мой рейтинг: "+r+". Попробуй меня обыграть!",en:"⚔️ Battle Zone: "+kn+". My rating: "+r+". Think you can beat me?"})[lang])}
+Object.assign(Z,{share:shareRes});
 setTimeout(netInit,0);
 home();
 </script>

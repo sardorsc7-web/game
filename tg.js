@@ -130,6 +130,12 @@
     confirm(on) {   // o'yin paytida tasodifan yopib yuborishdan ogohlantirish
       try { if (WA) on ? WA.enableClosingConfirmation() : WA.disableClosingConfirmation(); } catch (e) {}
     },
+    botLink() { return CFG.bot ? (CFG.app ? `https://t.me/${CFG.bot}/${CFG.app}` : `https://t.me/${CFG.bot}`) : location.origin; },
+    share(text) {
+      const url = "https://t.me/share/url?url=" + encodeURIComponent(BZ.botLink()) + "&text=" + encodeURIComponent(text);
+      try { if (WA && WA.openTelegramLink) return WA.openTelegramLink(url); } catch (e) {}
+      window.open(url, "_blank");
+    },
     setLang(l) { api({ op: "setlang", lang: l }).catch(() => {}); },
     lang() {
       const c = ((WA && WA.initDataUnsafe && WA.initDataUnsafe.user && WA.initDataUnsafe.user.language_code) || navigator.language || "").slice(0, 2).toLowerCase();

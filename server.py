@@ -12,10 +12,12 @@ Vazifalari:
 """
 import base64
 import hashlib
+import html
 import hmac
 import json
 import mimetypes
 import os
+import queue
 import re
 import sqlite3
 import threading
@@ -53,6 +55,7 @@ PORT = int(os.environ.get("PORT", "8080"))
 DB_PATH = os.environ.get("DB_PATH", str(ROOT / "battlezone.sqlite"))
 MOVE_MS = int(os.environ.get("MOVE_SECONDS", "60")) * 1000        # har bir yurish uchun vaqt
 DEV = os.environ.get("DEV") == "1"                          # faqat lokal sinov uchun!
+ADMIN_IDS = {x.strip() for x in os.environ.get("ADMIN_ID", "").split(",") if x.strip()}   # egasi: /stats, /broadcast
 
 # ------------------------------------------------------------------ baza
 def open_db():
@@ -204,6 +207,49 @@ def color_of(g, uid):
     return 0
 
 
+NOTIFY = queue.Queue(maxsize=500)
+LAST_NOTE = {}
+
+
+def user_name(uid):
+    r = DB.execute("SELECT name FROM users WHERE id=?", (str(uid),)).fetchone()
+    return r[0] if r and r[0] else "?"
+
+
+def user_away(uid):
+    r = DB.execute("SELECT seen FROM users WHERE id=?", (str(uid),)).fetchone()
+    return r is None or time.time() - (r[0] or 0) > 12
+
+
+def notify(kind, uid, gid, **kw):
+    """Ilovani yopib ketgan o'yinchiga bot orqali xabar: navbat, taklif qabul qilindi, vaqt tugadi."""
+    uid = str(uid)
+    if not (BOT_TOKEN and PUBLIC_URL) or not uid.isdigit() or not user_away(uid):
+        return
+    key, t = (uid, kind, gid), time.time()
+    if t - LAST_NOTE.get(key, 0) < 45:                   # bir o'yin uchun 45 soniyada bittadan ko'p emas
+        return
+    if len(LAST_NOTE) > 5000:
+        LAST_NOTE.clear()
+    LAST_NOTE[key] = t
+    try:
+        NOTIFY.put_nowait((uid, kind, kw))
+    except queue.Full:
+        pass
+
+
+def note_timeout(gid, g):
+    try:
+        p = g.get("p") or []
+        if len(p) < 2 or None in p:
+            return
+        win, lose = (p[0], p[1]) if g.get("res") == 1 else (p[1], p[0])
+        notify("n_win", win, gid, who=user_name(lose))
+        notify("n_lose", lose, gid)
+    except Exception as e:  # noqa
+        print("note_timeout:", e)
+
+
 def finish_game(g, res, why):
     g["st"], g["res"], g["why"], g["do"], g["ov"] = "over", res, why, None, now_ms()
 
@@ -214,6 +260,7 @@ def check_timeout(gid, g):
         turn = 1 if len(g["mv"]) % 2 == 0 else -1
         finish_game(g, -turn, "time")
         db_put("games", gid, g)
+        note_timeout(gid, g)
         return True
     return False
 
@@ -239,6 +286,7 @@ def game_update(gid, uid, g, data):
     if c == 0:                                           # do'st taklifiga qo'shilish
         if g["st"] == "open" and len(g["p"]) > 1 and g["p"][1] is None and g["p"][0] != uid:
             g["p"][1], g["st"], g["dl"] = uid, "on", t + MOVE_MS
+            notify("n_join", g["p"][0], gid, who=user_name(uid))
             return g
         raise PermissionError
     if g["st"] == "over":                                # revanj
@@ -271,6 +319,7 @@ def game_update(gid, uid, g, data):
             finish_game(g, game.res, game.why)
         else:
             g["dl"] = t + MOVE_MS
+            notify("n_turn", g["p"][1] if c == 1 else g["p"][0], gid, who=user_name(uid))
         return g
     if data.get("st") == "over":                         # taslim yoki durangni qabul qilish
         if data.get("res") == -c:
@@ -615,6 +664,33 @@ TXT = {
 }
 
 
+TXT2 = {
+    "uz": {"top_title": "Reyting jadvali · TOP-10", "shashka": "Shashka", "chess": "Shaxmat", "no_games": "Hali o'yin yo'q",
+           "me_title": "Mening natijalarim", "games_wins": "{g} o'yin · {w} g'alaba", "back": "▶️ O'yinga qaytish",
+           "n_turn": "♟ <b>{who}</b> yurish qildi. Navbat sizda, vaqt: {move}!",
+           "n_join": "🤝 <b>{who}</b> taklifingizni qabul qildi. O'yin boshlandi, yurish qiling!",
+           "n_win": "🏆 <b>{who}</b> vaqtida yurmadi. G'alaba sizniki!",
+           "n_lose": "⏱ Vaqt tugadi va o'yinda yutqazdingiz. Revanj olish uchun qayting!",
+           "cmd_top": "Reyting jadvali (TOP-10)", "cmd_me": "Mening natijalarim"},
+    "ru": {"top_title": "Таблица рейтинга · ТОП-10", "shashka": "Шашки", "chess": "Шахматы", "no_games": "Пока нет игр",
+           "me_title": "Мои результаты", "games_wins": "{g} игр · {w} побед", "back": "▶️ Вернуться в игру",
+           "n_turn": "♟ <b>{who}</b> сделал ход. Ваша очередь, время: {move}!",
+           "n_join": "🤝 <b>{who}</b> принял ваше приглашение. Игра началась, ходите!",
+           "n_win": "🏆 <b>{who}</b> не успел сделать ход. Победа за вами!",
+           "n_lose": "⏱ Время вышло, вы проиграли партию. Возвращайтесь за реваншем!",
+           "cmd_top": "Таблица рейтинга (ТОП-10)", "cmd_me": "Мои результаты"},
+    "en": {"top_title": "Leaderboard · TOP-10", "shashka": "Draughts", "chess": "Chess", "no_games": "No games yet",
+           "me_title": "My results", "games_wins": "{g} games · {w} wins", "back": "▶️ Back to the game",
+           "n_turn": "♟ <b>{who}</b> made a move. Your turn, time: {move}!",
+           "n_join": "🤝 <b>{who}</b> accepted your invite. The game has started, make your move!",
+           "n_win": "🏆 <b>{who}</b> ran out of time. You win!",
+           "n_lose": "⏱ Time's up, you lost the game. Come back for a rematch!",
+           "cmd_top": "Leaderboard (TOP-10)", "cmd_me": "My results"},
+}
+for _l in TXT:
+    TXT[_l].update(TXT2[_l])
+
+
 def move_txt(l):
     sec = max(1, MOVE_MS // 1000)
     a, b = TXT[l]["move"]
@@ -679,6 +755,110 @@ def show_welcome(chat_id, l, arg="", edit_mid=None):
     show(chat_id, text, kb_main(l, arg), edit_mid)
 
 
+def is_admin(uid):
+    return str(uid) in ADMIN_IDS
+
+
+def kb_play(l):
+    return {"inline_keyboard": [[{"text": TXT[l]["play"], "web_app": {"url": app_url(l)}}]]}
+
+
+def board_rows(kind):
+    """Reyting jadvali: (id, ism, reyting, statistika) ro'yxati, kuchlisidan boshlab."""
+    f, sf = ("rc", "c") if kind == "chess" else ("rs", "s")
+    out = []
+    for r in db_query("lb", [], (f, "desc"), 500):
+        d = r["data"]
+        st = d.get(sf) or {}
+        if (st.get("g") or 0) > 0:
+            out.append((r["id"], d.get("n") or "?", int(d.get(f) or 0), st))
+    return out
+
+
+def show_top(chat_id, uid, l):
+    t = TXT[l]
+    medals = ("🥇", "🥈", "🥉")
+    parts = ["🏆 <b>%s</b>" % t["top_title"]]
+    for kind, icon in (("shashka", "⚪"), ("chess", "♟")):
+        rows = board_rows(kind)
+        parts.append("\n%s <b>%s</b>" % (icon, t[kind]))
+        if not rows:
+            parts.append(t["no_games"])
+            continue
+        for i, (rid, name, r, _st) in enumerate(rows[:10]):
+            parts.append("%s %s — <b>%d</b>%s" % (medals[i] if i < 3 else "%d." % (i + 1), html.escape(name), r,
+                                                 " 👈" if rid == str(uid) else ""))
+        me = next((i for i, x in enumerate(rows) if x[0] == str(uid)), None)
+        if me is not None and me >= 10:
+            parts.append("…\n%d. %s — <b>%d</b> 👈" % (me + 1, html.escape(rows[me][1]), rows[me][2]))
+    tg_safe("sendMessage", chat_id=chat_id, text="\n".join(parts), parse_mode="HTML", reply_markup=kb_play(l))
+
+
+def show_me(chat_id, uid, l):
+    t = TXT[l]
+    d = db_get("lb", str(uid)) or {}
+    parts = ["👤 <b>%s</b> · %s\n" % (html.escape(user_name(uid)), t["me_title"])]
+    shown = False
+    for kind, icon, sf, f in (("shashka", "⚪", "s", "rs"), ("chess", "♟", "c", "rc")):
+        st = d.get(sf) or {}
+        if not (st.get("g") or 0):
+            continue
+        shown = True
+        rk = next((i + 1 for i, x in enumerate(board_rows(kind)) if x[0] == str(uid)), None)
+        parts.append("%s <b>%s</b>: <b>%d</b>%s · %s" % (
+            icon, t[kind], int(d.get(f) or 0), " · #%d" % rk if rk else "",
+            t["games_wins"].format(g=st.get("g") or 0, w=st.get("w") or 0)))
+    if not shown:
+        parts.append(t["no_games"])
+    tg_safe("sendMessage", chat_id=chat_id, text="\n".join(parts), parse_mode="HTML", reply_markup=kb_play(l))
+
+
+def stats_text():
+    now = time.time()
+    with LOCK:
+        q = lambda sql, *a: DB.execute(sql, a).fetchone()[0]
+        langs = DB.execute("SELECT lang, COUNT(*) FROM ulang GROUP BY lang").fetchall()
+        return ("📊 <b>Battle Zone</b>\n\n👥 Ilovani ochganlar: <b>%d</b>\n🤖 Botni ishga tushirganlar: <b>%d</b>\n"
+                "🟢 So'nggi 1 soat: <b>%d</b>\n📅 So'nggi 24 soat: <b>%d</b>\n⚔️ Hozir o'yinda: <b>%d</b>\n"
+                "🏆 Reytingda: <b>%d</b>\n🌐 Tillar: %s") % (
+            q("SELECT COUNT(*) FROM users"), q("SELECT COUNT(*) FROM ulang"),
+            q("SELECT COUNT(*) FROM users WHERE seen>?", now - 3600),
+            q("SELECT COUNT(*) FROM users WHERE seen>?", now - 86400),
+            q("SELECT COUNT(*) FROM docs WHERE col='games' AND json_extract(data,'$.st')='on'"),
+            q("SELECT COUNT(*) FROM docs WHERE col='lb'"),
+            ", ".join("%s: %d" % (a, b) for a, b in langs) or "-")
+
+
+PENDING_BC = {}
+
+
+def do_broadcast(text, admin_chat):
+    with LOCK:
+        ids = [r[0] for r in DB.execute("SELECT id FROM ulang").fetchall() if str(r[0]).isdigit()]
+    ok = 0
+    for i in ids:
+        l = get_lang(i) or "uz"
+        if tg_safe("sendMessage", chat_id=int(i), text=text, disable_web_page_preview=True, reply_markup=kb_play(l)):
+            ok += 1
+        time.sleep(0.06)                                  # Telegram limitiga tegmaslik uchun
+    tg_safe("sendMessage", chat_id=admin_chat, text="✅ Yuborildi: %d/%d" % (ok, len(ids)))
+
+
+def notifier():
+    """Xabarnomalarni alohida oqimda yuboradi (o'yin so'rovlarini sekinlashtirmaslik uchun)."""
+    while True:
+        uid, kind, kw = NOTIFY.get()
+        try:
+            l = get_lang(uid) or "uz"
+            t = TXT[l]
+            text = t[kind].format(move=move_txt(l), **{k: html.escape(str(v)) for k, v in kw.items()})
+            tg_safe("sendMessage", chat_id=int(uid), text=text, parse_mode="HTML", disable_web_page_preview=True,
+                    reply_markup={"inline_keyboard": [[{"text": t["back"], "web_app": {"url": app_url(l)}}]]})
+        except Exception as e:
+            print("notify:", e)
+        time.sleep(0.05)
+
+
 def handle_update(u):
     cq = u.get("callback_query")
     if cq:
@@ -689,6 +869,16 @@ def handle_update(u):
         data = cq.get("data") or ""
         uid = (cq.get("from") or {}).get("id")
         if not chat_id or not uid:
+            return
+        if data in ("bc:go", "bc:no"):
+            if not is_admin(uid):
+                return
+            text = PENDING_BC.pop(str(uid), None)
+            if data == "bc:go" and text:
+                tg_safe("editMessageText", chat_id=chat_id, message_id=mid, text="📤 Yuborilmoqda…")
+                threading.Thread(target=do_broadcast, args=(text, chat_id), daemon=True).start()
+            else:
+                tg_safe("editMessageText", chat_id=chat_id, message_id=mid, text="❌ Bekor qilindi.")
             return
         if data == "pick":
             show(chat_id, PICK_TXT, kb_pick(), mid)
@@ -707,17 +897,42 @@ def handle_update(u):
         return
     chat_id, uid = m["chat"]["id"], m["from"]["id"]
     text = m.get("text") or ""
+    cmd = text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
     arg = ""
-    if text.startswith("/start") and " " in text:
+    if cmd == "/start" and " " in text:
         a = text.split(" ", 1)[1].strip()
         if re.fullmatch(r"j-[A-Za-z0-9]{1,40}", a):
             arg = a
-    if text.startswith("/lang"):
+    if cmd == "/id":                                      # ADMIN_ID ni bilish uchun
+        tg_safe("sendMessage", chat_id=chat_id, text="🆔 <code>%s</code>" % uid, parse_mode="HTML")
+        return
+    if is_admin(uid):
+        if cmd == "/stats":
+            tg_safe("sendMessage", chat_id=chat_id, text=stats_text(), parse_mode="HTML")
+            return
+        if cmd == "/broadcast":
+            body = text.split(None, 1)[1].strip() if len(text.split(None, 1)) > 1 else ""
+            if not body:
+                tg_safe("sendMessage", chat_id=chat_id, text="/broadcast Xabar matni")
+                return
+            PENDING_BC[str(uid)] = body[:3500]
+            tg_safe("sendMessage", chat_id=chat_id, text="📣 Hammaga yuboriladi:\n\n" + body[:3500],
+                    disable_web_page_preview=True,
+                    reply_markup={"inline_keyboard": [[{"text": "✅ Yuborish", "callback_data": "bc:go"},
+                                                       {"text": "❌ Bekor", "callback_data": "bc:no"}]]})
+            return
+    if cmd == "/lang":
         show(chat_id, PICK_TXT, kb_pick())
         return
     l = get_lang(uid)
     if not l:                                   # birinchi marta: avval til tanlanadi
         show(chat_id, PICK_TXT, kb_pick(arg))
+        return
+    if cmd == "/top":
+        show_top(chat_id, uid, l)
+        return
+    if cmd == "/me":
+        show_me(chat_id, uid, l)
         return
     show_welcome(chat_id, l, arg)
 
@@ -729,6 +944,8 @@ def bot_setup():
         t = TXT[l or "en"]
         extra = {"language_code": l} if l else {}
         tg_safe("setMyCommands", commands=[{"command": "start", "description": t["cmd_start"]},
+                                           {"command": "top", "description": t["cmd_top"]},
+                                           {"command": "me", "description": t["cmd_me"]},
                                            {"command": "lang", "description": t["cmd_lang"]}], **extra)
         tg_safe("setMyDescription", description=t["desc"], **extra)
         tg_safe("setMyShortDescription", short_description=t["short"], **extra)
@@ -767,6 +984,7 @@ if __name__ == "__main__":
     threading.Thread(target=janitor, daemon=True).start()
     threading.Thread(target=sweeper, daemon=True).start()
     threading.Thread(target=bot_loop, daemon=True).start()
+    threading.Thread(target=notifier, daemon=True).start()
     print(f"Server: http://0.0.0.0:{PORT}  (DEV={'on' if DEV else 'off'})")
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), H)
     srv.daemon_threads = True
